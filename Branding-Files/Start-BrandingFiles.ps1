@@ -62,6 +62,7 @@ $templatesDirectory = Join-Path $PSScriptRoot "templates"
 $iconPath           = Join-Path $PSScriptRoot "icon.png"
 # Where the admin keeps the JPGs: the file picker opens here.
 $imagesDirectory    = Join-Path $PSScriptRoot "images"
+$imageExtensions    = @(".jpg", ".jpeg")
 $packageDirectory   = Join-Path $PSScriptRoot "build"
 $logFileDirectory   = Join-Path $PSScriptRoot "logs"
 $logFileRetention   = 7
@@ -171,41 +172,6 @@ function Set-BrandingImage {
     }
 }
 
-function Read-ImagePath {
-    # The Windows file picker where there is one, a typed path everywhere else; both start
-    # in the images folder. Returns $null when the user cancels.
-    param([Parameter(Mandatory)][string]$TargetName)
-
-    if ($env:OS -eq "Windows_NT") {
-        try {
-            Add-Type -AssemblyName System.Windows.Forms -ErrorAction Stop
-            $dialog = New-Object System.Windows.Forms.OpenFileDialog
-            $dialog.Title  = "Choose the image for $TargetName"
-            $dialog.Filter = "JPG image (*.jpg;*.jpeg)|*.jpg;*.jpeg"
-            $dialog.InitialDirectory = $imagesDirectory
-            # A topmost owner: without one the picker opens behind the console window.
-            $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
-            try {
-                if ($dialog.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK) { return $dialog.FileName }
-                return $null
-            }
-            finally {
-                $owner.Dispose()
-                $dialog.Dispose()
-            }
-        }
-        catch {
-            Write-Log "File picker unavailable ($($_.Exception.Message)) - type the path instead." -Tag "Warn"
-        }
-    }
-
-    $typedPath = Read-BladeText -Prompt "JPG for $TargetName - file name in the images folder, or a full path (Esc = cancel)"
-    if ([string]::IsNullOrWhiteSpace($typedPath)) { return $null }
-    $typedPath = $typedPath.Trim().Trim('"').Trim("'")
-    if ([System.IO.Path]::IsPathRooted($typedPath)) { return $typedPath }
-    return (Join-Path $imagesDirectory $typedPath)
-}
-
 function Edit-BrandingImage {
     # Choose, replace or remove one image. Returns a note for the menu status.
     param([Parameter(Mandatory)][string]$ImageId)
@@ -224,8 +190,10 @@ function Edit-BrandingImage {
         if ($choice -ne "choose") { return "" }
     }
 
-    $path = Read-ImagePath -TargetName $targetName
-    if (-not $path) { return "" }
+    # Arrow-key browser, opening in the images folder. Esc and Backspace off the top both lead back to the menu.
+    $path = Show-FilePicker -Toolkit $menuToolkit -Title $targetName -StartPath $imagesDirectory -Extensions $imageExtensions `
+        -Heading "Select the JPG for $targetName" -AllowBack
+    if (-not $path -or (Test-MenuBack -Value $path)) { return "" }
     return Set-BrandingImage -ImageId $ImageId -Path $path
 }
 

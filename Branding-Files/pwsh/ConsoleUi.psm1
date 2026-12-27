@@ -481,4 +481,152 @@ function Show-MultiSelectMenu {
     }
 }
 
-Export-ModuleMember -Function Test-InteractiveConsole, Write-UiText, Show-MenuHeader, Read-BladeText, Show-Menu, Show-MultiSelectMenu, Test-MenuBack
+# ---------------------------[ File picker ]---------------------------
+# Arrow-key file browser in the style of HyperV-Scripts/Build-Vms.ps1: drives -> folders ->
+# a file. Enter opens a folder or selects a file, Backspace climbs a folder.
+
+$script:drivesPath = ":DRIVES"
+
+function Get-FilePickerParent {
+    # The folder above $Path, the drive list above a Windows drive root, $null at the very top.
+    param([string]$Path)
+
+    if ($Path -eq $script:drivesPath) { return $null }
+    # GetDirectoryName answers $null for a root (C:\ and /), where Split-Path raises an error on Linux.
+    $parent = [System.IO.Path]::GetDirectoryName($Path)
+    if ($parent) { return $parent }
+    if ($env:OS -eq "Windows_NT") { return $script:drivesPath }
+    return $null
+}
+
+function Get-FilePickerEntry {
+    # Rows of one folder: "..", its folders, then its files with one of $Extensions.
+    # Kind is nav, folder, file or note (a row that cannot be opened).
+    param([string]$CurrentPath, [string[]]$Extensions)
+
+    if ($CurrentPath -eq $script:drivesPath) {
+        Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue |
+            Where-Object { $_.Root -match '^[A-Za-z]:\\$' } |
+            Sort-Object Name |
+            ForEach-Object { [PSCustomObject]@{ Kind = "folder"; Label = $_.Root; Detail = [string]$_.Description; Path = $_.Root } }
+        return
+    }
+
+    $parent = Get-FilePickerParent -Path $CurrentPath
+    if ($null -ne $parent) {
+        [PSCustomObject]@{ Kind = "nav"; Label = ".."; Detail = ""; Path = $parent }
+    }
+
+    try {
+        $items = @(Get-ChildItem -LiteralPath $CurrentPath -ErrorAction Stop | Sort-Object Name)
+    }
+    catch {
+        [PSCustomObject]@{ Kind = "note"; Label = "(cannot list this folder: $($_.Exception.Message))"; Detail = ""; Path = "" }
+        return
+    }
+
+    foreach ($folder in ($items | Where-Object { $_.PSIsContainer })) {
+        [PSCustomObject]@{ Kind = "folder"; Label = "[+] $($folder.Name)"; Detail = ""; Path = $folder.FullName }
+    }
+    $files = @($items | Where-Object { (-not $_.PSIsContainer) -and ($Extensions -contains $_.Extension.ToLowerInvariant()) })
+    foreach ($file in $files) {
+        [PSCustomObject]@{ Kind = "file"; Label = $file.Name; Detail = ("{0:N1} MB" -f ($file.Length / 1MB)); Path = $file.FullName }
+    }
+    if ($files.Count -eq 0) {
+        [PSCustomObject]@{ Kind = "note"; Label = "(no $($Extensions -join ' / ') file in this folder)"; Detail = ""; Path = "" }
+    }
+}
+
+function Write-FilePickerRow {
+    # Folders in the warn colour, ".." in the accent, files plain; the current row white with a caret.
+    param($Entry, [bool]$IsCurrent)
+
+    $rowKey = "fg"
+    if ($Entry.Kind -eq "folder") { $rowKey = "warn" }
+    elseif ($Entry.Kind -eq "nav") { $rowKey = "accent" }
+    elseif ($Entry.Kind -eq "note") { $rowKey = "muted" }
+
+    if ($IsCurrent) {
+        Write-UiText -Text "  > " -Key "accent" -NoNewline
+        $rowKey = "fg"
+    }
+    else { Write-Host "    " -NoNewline }
+
+    if (-not $Entry.Detail) {
+        Write-UiText -Text $Entry.Label -Key $rowKey
+        return
+    }
+    Write-UiText -Text $Entry.Label -Key $rowKey -NoNewline
+    Write-UiText -Text "   $($Entry.Detail)" -Key "muted"
+}
+
+function Show-FilePicker {
+    # Returns the full path of the chosen file, $null (Esc), or the back marker
+    # (Backspace where there is no folder left to climb, with -AllowBack).
+    param(
+        [string]$Toolkit,
+        [string]$Title,
+        [string]$StartPath,
+        [string[]]$Extensions,
+        [string]$Heading,
+        [switch]$AllowBack
+    )
+
+    $currentPath = $StartPath
+    if (-not $currentPath -or -not (Test-Path -LiteralPath $currentPath -PathType Container)) { $currentPath = [Environment]::GetFolderPath("UserProfile") }
+
+    $index = 0
+    # The header shows the folder, so every folder gets its own frame; inside one folder
+    # only the rows are repainted.
+    $frame = New-MenuFrame
+    while ($true) {
+        $entries = @(Get-FilePickerEntry -CurrentPath $currentPath -Extensions $Extensions)
+        $index   = [Math]::Max(0, [Math]::Min($index, $entries.Count - 1))
+        $isAtTop = ($null -eq (Get-FilePickerParent -Path $currentPath))
+
+        if (-not (Restore-MenuFrame -Frame $frame)) {
+            $shownPath = $currentPath
+            if ($currentPath -eq $script:drivesPath) { $shownPath = "This PC (drives)" }
+            Show-MenuHeader -Toolkit $Toolkit -Title $Title -StatusLines ([ordered]@{ folder = $shownPath })
+            Write-BladeHeading -Heading $Heading -HeadingHint $shownPath
+            Save-MenuAnchor -Frame $frame
+        }
+
+        $windowStart = Get-VisibleWindowStart -Index $index -ItemCount $entries.Count
+        $windowEnd   = [Math]::Min($windowStart + $script:maxVisibleRows, $entries.Count) - 1
+        if ($windowStart -gt 0) { Write-UiText -Text "    ..." -Key "muted" }
+        for ($row = $windowStart; $row -le $windowEnd; $row++) {
+            Write-FilePickerRow -Entry $entries[$row] -IsCurrent ($row -eq $index)
+        }
+        if ($windowEnd -lt $entries.Count - 1) { Write-UiText -Text "    ..." -Key "muted" }
+
+        Write-Host ""
+        $legendKeys = @("Up/Down move", "Enter open/select")
+        if (-not $isAtTop) { $legendKeys += "Backspace up a folder" }
+        Write-BladeLegend -Keys $legendKeys -AllowBack:($AllowBack -and $isAtTop)
+        Save-MenuWindowTop -Frame $frame
+
+        $virtualKey = [int]$Host.UI.RawUI.ReadKey("NoEcho,IncludeKeyDown").VirtualKeyCode
+        $nextPath   = $null
+        if ($virtualKey -eq $keyUp)       { $index = Get-WrappedIndex -Index $index -Step (-1) -ItemCount $entries.Count }
+        elseif ($virtualKey -eq $keyDown) { $index = Get-WrappedIndex -Index $index -Step 1 -ItemCount $entries.Count }
+        elseif ($virtualKey -eq $keyEscape) { return $null }
+        elseif ($virtualKey -eq $keyBackspace) {
+            if (-not $isAtTop) { $nextPath = Get-FilePickerParent -Path $currentPath }
+            elseif ($AllowBack) { return $script:menuBackId }
+        }
+        elseif ($virtualKey -eq $keyEnter -and $entries.Count -gt 0) {
+            $chosen = $entries[$index]
+            if ($chosen.Kind -eq "file") { return $chosen.Path }
+            if ($chosen.Kind -eq "folder" -or $chosen.Kind -eq "nav") { $nextPath = $chosen.Path }
+        }
+
+        if ($null -ne $nextPath) {
+            $currentPath = $nextPath
+            $index = 0
+            $frame = New-MenuFrame
+        }
+    }
+}
+
+Export-ModuleMember -Function Test-InteractiveConsole, Write-UiText, Show-MenuHeader, Read-BladeText, Show-Menu, Show-MultiSelectMenu, Show-FilePicker, Test-MenuBack

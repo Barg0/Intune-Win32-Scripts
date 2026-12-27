@@ -27,7 +27,7 @@ Standard users can read the files but cannot change them, which makes the folder
 | **templates/detection.ps1** | Runs on the device: checks folder, folder permissions and the SHA256 of every image |
 | **pwsh/** | Modules of the tool (menu, Graph, `.intunewin` packaging, upload) |
 | **icon.png** | Logo of both apps in Intune / Company Portal |
-| **images/** | Put your JPGs here: the file picker opens in this folder. Created on first start, not committed to git |
+| **images/** | Put your JPGs here: the file browser opens in this folder. Its content is not committed to git |
 
 ---
 
@@ -39,7 +39,7 @@ Requirement: `Install-Module Microsoft.Graph.Authentication -Scope CurrentUser`.
 .\Start-BrandingFiles.ps1
 ```
 
-1. **Wallpaper** / **Lock screen** – opens the Windows file picker in the **`images`** folder next to the tool (on other systems: type a file name from that folder, or a full path). Only JPG is accepted. Either one is enough.
+1. **Wallpaper** / **Lock screen** – opens an arrow-key file browser in the **`images`** folder next to the tool (Enter opens a folder or selects a file, Backspace goes up a folder, up to the drive list). Only JPG files are listed and accepted. Either one is enough.
 2. **Deploy to Intune** – signs in and, for each chosen image, builds a package and creates its app (`Branding-Wallpaper`, `Branding-Lockscreen`). An image you did not choose is left alone in Intune.
 3. After every deployment the tool asks **Apply ... to all devices?** – *Yes* makes the apps just deployed required for All devices and replaces the assignments they have; *No* leaves assignments as they are.
 
