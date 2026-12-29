@@ -59,7 +59,6 @@ foreach ($moduleName in @("Logging", "IntuneWinPackage", "IntuneGraph", "Brandin
 $scriptName         = "Start-BrandingFiles"
 $menuToolkit        = "Intune-Branding-Files"
 $templatesDirectory = Join-Path $PSScriptRoot "templates"
-$iconPath           = Join-Path $PSScriptRoot "icon.png"
 # Where the admin keeps the JPGs: the file picker opens here.
 $imagesDirectory    = Join-Path $PSScriptRoot "images"
 $imageExtensions    = @(".jpg", ".jpeg")
@@ -265,7 +264,7 @@ function Publish-SelectedImage {
     foreach ($imageId in @($imageTargetNames.Keys | Where-Object { $script:images.ContainsKey($_) })) {
         Write-Host ""
         try {
-            Publish-BrandingApp -Image $script:images[$imageId] -TemplatesDirectory $templatesDirectory -PackageDirectory $packageDirectory -Publisher $publisher -IconPath $iconPath
+            Publish-BrandingApp -Image $script:images[$imageId] -TemplatesDirectory $templatesDirectory -PackageDirectory $packageDirectory -Publisher $publisher
             [void](Update-AppState -ImageId $imageId)
         }
         catch {

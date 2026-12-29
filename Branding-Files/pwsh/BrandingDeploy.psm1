@@ -363,7 +363,7 @@ function Send-AppContent {
 }
 
 function Wait-AppPublished {
-    # Later PATCHes (icon) are lost while Intune still processes the new content.
+    # Later PATCHes are lost while Intune still processes the new content.
     param([Parameter(Mandatory)][string]$AppId, [Parameter(Mandatory)][string]$AppName)
 
     $deadline = (Get-Date).AddSeconds($publishTimeoutSeconds)
@@ -422,21 +422,15 @@ function Publish-BrandingApp {
         [Parameter(Mandatory)]$Image,
         [Parameter(Mandatory)][string]$TemplatesDirectory,
         [Parameter(Mandatory)][string]$PackageDirectory,
-        [Parameter(Mandatory)][string]$Publisher,
-        [string]$IconPath = ""
+        [Parameter(Mandatory)][string]$Publisher
     )
 
-    $appName     = Get-BrandingAppName -TargetName $Image.TargetName
+    $appName    = Get-BrandingAppName -TargetName $Image.TargetName
     $packagePath = Join-Path $PackageDirectory "$appName.intunewin"
     $content     = New-BrandingPackage -TemplatesDirectory $TemplatesDirectory -Images @($Image) -OutputPath $packagePath
     Write-Log "${appName}: package built, $packagePath ($([Math]::Round($content.EncryptedBytes.Length / 1MB, 1)) MB)" -Tag "Ok"
 
     $body = New-BrandingAppBody -Content $content -Image $Image -TemplatesDirectory $TemplatesDirectory -Publisher $Publisher
-    $iconContent = $null
-    if ($IconPath -and (Test-Path -LiteralPath $IconPath -PathType Leaf)) {
-        $iconContent = @{ "@odata.type" = "microsoft.graph.mimeContent"; type = "image/png"; value = [Convert]::ToBase64String([System.IO.File]::ReadAllBytes($IconPath)) }
-        $body["largeIcon"] = $iconContent
-    }
 
     $existing = Get-BrandingApp -TargetName $Image.TargetName
     if ($null -ne $existing -and $existing.IsUnfinished) {
@@ -471,12 +465,10 @@ function Publish-BrandingApp {
     Wait-AppPublished -AppId $appId -AppName $appName
 
     if (-not $isNew) {
+        # Earlier versions of this toolkit uploaded an icon; null removes it.
+        $body["largeIcon"] = $null
         Invoke-IntuneGraphRequest -Method PATCH -Path "$mobileAppsPath/$appId" -Body $body | Out-Null
         Restore-AppAssignment -AppId $appId -AppName $appName -AssignmentsBefore $assignmentsBefore
-    }
-    elseif ($iconContent) {
-        # Intune drops the icon while it processes new content; set it again.
-        Invoke-IntuneGraphRequest -Method PATCH -Path "$mobileAppsPath/$appId" -Body @{ "@odata.type" = $win32AppType; largeIcon = $iconContent } | Out-Null
     }
 
     $verb = "updated"

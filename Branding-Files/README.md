@@ -26,7 +26,6 @@ Standard users can read the files but cannot change them, which makes the folder
 | **templates/uninstall.ps1** | Runs on the device: removes the image of its app; the folder only once it is empty |
 | **templates/detection.ps1** | Runs on the device: checks folder, folder permissions and the SHA256 of every image |
 | **pwsh/** | Modules of the tool (menu, Graph, `.intunewin` packaging, upload) |
-| **icon.png** | Logo of both apps in Intune / Company Portal |
 | **images/** | Put your JPGs here: the file browser opens in this folder. Its content is not committed to git |
 
 ---
